@@ -7,3 +7,7 @@ python-dotenv
 pytest
 httpx
 alembic
+pyjwt
+bcrypt
+python-multipart
+email-validator
