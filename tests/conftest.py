@@ -1,68 +1,101 @@
+
 import os
+import uuid
+from pathlib import Path
 
 import pytest
 from dotenv import load_dotenv
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
 
-from app.core.db import Base, get_db
-from app.main import app
-from app.models import User, Account
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
 
+# Read and validate the test database URL.
+TEST_URL = os.getenv("TEST_DATABASE_URL")
 
-load_dotenv()
+if not TEST_URL:
+    raise RuntimeError("TEST_DATABASE_URL is not set in .env")
 
-TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
+database_name = TEST_URL.rsplit("/", 1)[-1].split("?")[0]
 
-if not TEST_DATABASE_URL:
-    raise RuntimeError("TEST_DATABASE_URL is not configured")
+if not database_name.endswith("_test"):
+    raise RuntimeError("Refusing to run: test database name must end with _test")
 
+# Set the test URL BEFORE importing the application database module.
+os.environ["DATABASE_URL"] = TEST_URL
 
-test_engine = create_engine(
-    TEST_DATABASE_URL,
-    pool_pre_ping=True,
-)
+from alembic import command  # noqa: E402
+from alembic.config import Config  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+
+import app.models  # noqa: E402, F401
+from app.core.db import Base, SessionLocal, engine  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models import User  # noqa: E402
 
 
 @pytest.fixture(scope="session", autouse=True)
-def setup_test_database():
-    Base.metadata.create_all(bind=test_engine)
+def migrated_db():
+    """Build the test schema using real Alembic migrations."""
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "alembic"))
+
+    command.downgrade(cfg, "base")
+    command.upgrade(cfg, "head")
 
     yield
 
-    Base.metadata.drop_all(bind=test_engine)
-    test_engine.dispose()
+
+@pytest.fixture(autouse=True)
+def clean_tables():
+    """Empty every table after each test."""
+    yield
+
+    with engine.begin() as conn:
+        conn.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+
+        for table in reversed(Base.metadata.sorted_tables):
+            conn.execute(text(f"TRUNCATE TABLE `{table.name}`"))
+
+        conn.execute(text("SET FOREIGN_KEY_CHECKS=1"))
 
 
 @pytest.fixture
-def db_session():
-    connection = test_engine.connect()
-    transaction = connection.begin()
-
-    session = Session(
-        bind=connection,
-        join_transaction_mode="create_savepoint",
-        autoflush=False,
-        expire_on_commit=False,
-    )
-
-    try:
-        yield session
-    finally:
-        session.close()
-        transaction.rollback()
-        connection.close()
+def client():
+    return TestClient(app)
 
 
 @pytest.fixture
-def client(db_session):
-    def override_get_db():
-        yield db_session
+def make_user(client):
+    """Register a user, optionally set a role, and return auth headers."""
 
-    app.dependency_overrides[get_db] = override_get_db
+    def _make(email=None, password="Passw0rd!x", role="user"):
+        email = email or f"user_{uuid.uuid4().hex[:10]}@test.com"
 
-    with TestClient(app) as test_client:
-        yield test_client
+        response = client.post(
+            "/v1/auth/register",
+            json={"email": email, "password": password},
+        )
+        assert response.status_code == 201
 
-    app.dependency_overrides.clear()
+        user_id = response.json()["id"]
+
+        if role != "user":
+            with SessionLocal() as db:
+                db.get(User, user_id).role = role
+                db.commit()
+
+        token_response = client.post(
+            "/v1/auth/login",
+            data={"username": email, "password": password},
+        )
+
+        token = token_response.json()["access_token"]
+
+        return {
+            "id": user_id,
+            "email": email,
+            "headers": {"Authorization": f"Bearer {token}"},
+        }
+
+    return _make
