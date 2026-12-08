@@ -61,7 +61,7 @@ def test_fund_account(db, make_user, system):
 
     db.refresh(balance)
 
-    assert entry.type == "TRANSFER"
+    assert entry.type == "DEPOSIT"
     assert balance.balance == 10000
     assert balance.version == 1
 

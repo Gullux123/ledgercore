@@ -1,7 +1,7 @@
 
 from fastapi import FastAPI
 
-from app.routers import auth, accounts
+from app.routers import auth, accounts, transfers, deposits, statements
 
 app = FastAPI(
     title="LedgerCore API",
@@ -11,7 +11,9 @@ app = FastAPI(
 
 app.include_router(auth.router)
 app.include_router(accounts.router)
-
+app.include_router(transfers.router)
+app.include_router(deposits.router)
+app.include_router(statements.router)
 
 @app.get("/health")
 def health_check():

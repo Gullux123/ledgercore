@@ -18,6 +18,7 @@ def transfer_money(
     amount: int,
     created_by: int,
     description: str | None = None,
+    entry_type: str = "TRANSFER",
 ):
     """Transfer money between two accounts using integer paise."""
 
@@ -67,10 +68,10 @@ def transfer_money(
 
     try:
         entry = JournalEntry(
-            type="TRANSFER",
-            description=description,
-            created_by=created_by,
-        )
+    type=entry_type,
+    description=description,
+    created_by=created_by,
+)
 
         db.add(entry)
         db.flush()
@@ -136,4 +137,5 @@ def fund_account(
         amount=amount,
         created_by=created_by,
         description=description or "Account funding",
+        entry_type="DEPOSIT",
     )
