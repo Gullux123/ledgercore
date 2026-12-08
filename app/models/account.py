@@ -22,6 +22,13 @@ class Account(Base):
         index=True
     )
 
+    type: Mapped[str] = mapped_column(
+    String(10),
+    nullable=False,
+    default="USER",
+    server_default="USER"
+    )
+
     currency: Mapped[str] = mapped_column(
         String(3),
         nullable=False,

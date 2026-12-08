@@ -3,6 +3,8 @@ import os
 import uuid
 from pathlib import Path
 
+from app.services import account_service
+
 import pytest
 from dotenv import load_dotenv
 
@@ -99,3 +101,15 @@ def make_user(client):
         }
 
     return _make
+
+@pytest.fixture
+def db():
+    with SessionLocal() as session:
+        yield session
+
+@pytest.fixture
+def system(db):
+    return account_service.get_or_create_system_account(
+        db,
+        "INR",
+    )
